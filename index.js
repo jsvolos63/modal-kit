@@ -242,9 +242,23 @@ function setSiblingsInert(el, on) {
         sib.inert = true;
         sib.dataset.jfsModalInert = '1';
       }
-    } else if (sib.dataset && sib.dataset.jfsModalInert) {
-      sib.inert = false;
-      delete sib.dataset.jfsModalInert;
+      // aria-hidden alongside inert (separately marker-guarded): `inert` is a
+      // no-op expando in browsers that don't support it (Safari < 15.5), and
+      // aria-hidden keeps screen readers out of the background there too.
+      // Never overwrite an aria-hidden the app set itself.
+      if (!sib.hasAttribute('aria-hidden')) {
+        sib.setAttribute('aria-hidden', 'true');
+        sib.dataset.jfsModalAriaHidden = '1';
+      }
+    } else {
+      if (sib.dataset && sib.dataset.jfsModalInert) {
+        sib.inert = false;
+        delete sib.dataset.jfsModalInert;
+      }
+      if (sib.dataset && sib.dataset.jfsModalAriaHidden) {
+        sib.removeAttribute('aria-hidden');
+        delete sib.dataset.jfsModalAriaHidden;
+      }
     }
   }
 }
