@@ -242,6 +242,30 @@ test('siblings are marked inert on open and restored on close (marker-guarded)',
   assert.equal(other.dataset.jfsModalInert, undefined);
 });
 
+test('siblings are aria-hidden on open and restored on close (marker-guarded)', () => {
+  const { $ } = setup(MODAL_HTML);
+  const other = $('#other');
+  const modal = createModal($('#dialog'));
+  modal.open();
+  assert.equal(other.getAttribute('aria-hidden'), 'true');
+  assert.equal(other.dataset.jfsModalAriaHidden, '1');
+  modal.close();
+  assert.equal(other.hasAttribute('aria-hidden'), false);
+  assert.equal(other.dataset.jfsModalAriaHidden, undefined);
+});
+
+test('a sibling with its own aria-hidden is never overwritten or stripped', () => {
+  const { $ } = setup(MODAL_HTML);
+  const other = $('#other');
+  other.setAttribute('aria-hidden', 'false'); // the app's own value, not ours
+  const modal = createModal($('#dialog'));
+  modal.open();
+  assert.equal(other.getAttribute('aria-hidden'), 'false'); // untouched
+  assert.equal(other.dataset.jfsModalAriaHidden, undefined); // we didn't mark it
+  modal.close();
+  assert.equal(other.getAttribute('aria-hidden'), 'false'); // still the app's value
+});
+
 test('an already-inert sibling is left untouched on close (no marker to strip)', () => {
   const { $ } = setup(MODAL_HTML);
   const other = $('#other');
