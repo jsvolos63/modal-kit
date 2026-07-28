@@ -228,6 +228,75 @@ function forceUnlockScroll() {
 
 // ───────────────────────── inert siblings (marker-guarded) ──────────────────
 
+// Our markers carry a DEPTH, not a boolean flag. Two open dialogs can cover the
+// same background element (one opened over another); with a plain '1' flag the
+// inner dialog's close() would strip the `inert`/`aria-hidden` the still-open
+// outer dialog installed, handing the background back to the tab order and the
+// AT tree behind a visibly open modal. Counting means only the LAST release
+// restores the element. ('1' written by an older version reads back as depth 1.)
+function markerDepth(node, key) {
+  const raw = node.dataset ? node.dataset[key] : null;
+  const n = raw ? parseInt(raw, 10) : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function hideBackground(node) {
+  // Only inert nodes we ourselves marked, so we never strip an `inert` that was
+  // set for another reason (the app's own markup, say).
+  const depth = markerDepth(node, 'jfsModalInert');
+  if (depth > 0) {
+    node.dataset.jfsModalInert = String(depth + 1);
+  } else if (!node.inert) {
+    node.inert = true;
+    node.dataset.jfsModalInert = '1';
+  }
+  // aria-hidden alongside inert (separately marker-guarded + depth-counted):
+  // `inert` is a no-op expando in browsers that don't support it (Safari <
+  // 15.5), and aria-hidden keeps screen readers out of the background there
+  // too. Never overwrite an aria-hidden the app set itself.
+  const aria = markerDepth(node, 'jfsModalAriaHidden');
+  if (aria > 0) {
+    node.dataset.jfsModalAriaHidden = String(aria + 1);
+  } else if (!node.hasAttribute('aria-hidden')) {
+    node.setAttribute('aria-hidden', 'true');
+    node.dataset.jfsModalAriaHidden = '1';
+  }
+}
+
+function showBackground(node) {
+  const depth = markerDepth(node, 'jfsModalInert');
+  if (depth > 1) {
+    node.dataset.jfsModalInert = String(depth - 1);
+  } else if (depth === 1) {
+    node.inert = false;
+    delete node.dataset.jfsModalInert;
+  }
+  const aria = markerDepth(node, 'jfsModalAriaHidden');
+  if (aria > 1) {
+    node.dataset.jfsModalAriaHidden = String(aria - 1);
+  } else if (aria === 1) {
+    node.removeAttribute('aria-hidden');
+    delete node.dataset.jfsModalAriaHidden;
+  }
+}
+
+// Drop OUR markers on `el` outright, whatever their depth. Called as a dialog
+// opens: a dialog that is a SIBLING of an already-open one was marked inert (and
+// aria-hidden) by that dialog's open(), and would otherwise come up unclickable,
+// unfocusable and absent from the screen-reader tree even though it is the
+// topmost, focused dialog. Marker-guarded as ever — an `inert`/`aria-hidden` the
+// app set itself is left alone.
+function clearOwnHiding(el) {
+  if (el.dataset && el.dataset.jfsModalInert) {
+    el.inert = false;
+    delete el.dataset.jfsModalInert;
+  }
+  if (el.dataset && el.dataset.jfsModalAriaHidden) {
+    el.removeAttribute('aria-hidden');
+    delete el.dataset.jfsModalAriaHidden;
+  }
+}
+
 function setSiblingsInert(el, on) {
   const parent = el.parentNode;
   if (!parent) return;
@@ -235,31 +304,8 @@ function setSiblingsInert(el, on) {
     if (sib === el) continue;
     const tag = sib.tagName;
     if (tag === 'SCRIPT' || tag === 'STYLE') continue;
-    if (on) {
-      // Only inert siblings we ourselves marked, so we never strip an `inert`
-      // that was set for another reason (a background dialog, say).
-      if (!sib.inert) {
-        sib.inert = true;
-        sib.dataset.jfsModalInert = '1';
-      }
-      // aria-hidden alongside inert (separately marker-guarded): `inert` is a
-      // no-op expando in browsers that don't support it (Safari < 15.5), and
-      // aria-hidden keeps screen readers out of the background there too.
-      // Never overwrite an aria-hidden the app set itself.
-      if (!sib.hasAttribute('aria-hidden')) {
-        sib.setAttribute('aria-hidden', 'true');
-        sib.dataset.jfsModalAriaHidden = '1';
-      }
-    } else {
-      if (sib.dataset && sib.dataset.jfsModalInert) {
-        sib.inert = false;
-        delete sib.dataset.jfsModalInert;
-      }
-      if (sib.dataset && sib.dataset.jfsModalAriaHidden) {
-        sib.removeAttribute('aria-hidden');
-        delete sib.dataset.jfsModalAriaHidden;
-      }
-    }
+    if (on) hideBackground(sib);
+    else showBackground(sib);
   }
 }
 
@@ -412,6 +458,9 @@ export function createModal(el, options = {}) {
     wireGlobals(doc);
 
     if (opts.scrollLock) acquireScrollLock(doc, opts.scrollLockClass);
+    // Undo any hiding an earlier sibling dialog's open() put on US before we
+    // show, so the dialog coming up on top is interactive and in the AT tree.
+    clearOwnHiding(el);
     if (opts.inertSiblings) setSiblingsInert(el, true);
 
     show();
