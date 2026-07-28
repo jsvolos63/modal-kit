@@ -277,6 +277,116 @@ test('an already-inert sibling is left untouched on close (no marker to strip)',
   assert.equal(other.inert, true); // still inert — we didn't strip someone else's
 });
 
+// ─────────── stacked dialogs: sibling hand-off + depth-counted markers ───────
+
+// Two dialogs side by side under <body> — the John's-News shape (#reader and
+// #diag are siblings), plus background chrome the dialogs must hide.
+const STACKED_HTML = `
+  <header id="hdr"><a id="hdrlink" href="#">home</a></header>
+  <main id="main">page</main>
+  <div id="reader" role="dialog" hidden><button id="r-close" data-close>×</button></div>
+  <div id="diag" role="dialog" hidden><button id="d-close" data-close>×</button></div>`;
+
+test('a sibling dialog opened second is interactive, not left inert by the first', () => {
+  const { $ } = setup(STACKED_HTML);
+  const reader = createModal($('#reader'), { scrollLock: false });
+  const diag = createModal($('#diag'), { scrollLock: false });
+
+  reader.open();
+  assert.equal($('#diag').inert, true); // background while only the reader is open
+
+  diag.open();
+  // The topmost, focused dialog must not be inert or hidden from the AT tree.
+  assert.equal($('#diag').inert, false);
+  assert.equal($('#diag').dataset.jfsModalInert, undefined);
+  assert.equal($('#diag').getAttribute('aria-hidden'), 'false'); // show() wrote it
+});
+
+test('a sibling dialog opened second is not aria-hidden even with ariaHidden:false', () => {
+  const { $ } = setup(STACKED_HTML);
+  // ariaHidden:false = the app owns el's aria-hidden; show() writes nothing, so
+  // an aria-hidden left over from the first dialog's open would stick.
+  const reader = createModal($('#reader'), { scrollLock: false, ariaHidden: false });
+  const diag = createModal($('#diag'), { scrollLock: false, ariaHidden: false });
+
+  reader.open();
+  assert.equal($('#diag').getAttribute('aria-hidden'), 'true');
+
+  diag.open();
+  assert.equal($('#diag').hasAttribute('aria-hidden'), false);
+  assert.equal($('#diag').dataset.jfsModalAriaHidden, undefined);
+  assert.equal($('#diag').inert, false);
+});
+
+test('closing the inner dialog leaves the outer dialog\'s background hiding intact', () => {
+  const { $ } = setup(STACKED_HTML);
+  const hdr = $('#hdr');
+  const main = $('#main');
+  const reader = createModal($('#reader'), { scrollLock: false });
+  const diag = createModal($('#diag'), { scrollLock: false });
+
+  reader.open();
+  assert.equal(hdr.inert, true);
+  assert.equal(hdr.dataset.jfsModalInert, '1');
+
+  diag.open(); // covers the same background — depth goes to 2
+  assert.equal(hdr.dataset.jfsModalInert, '2');
+  assert.equal(main.dataset.jfsModalAriaHidden, '2');
+
+  diag.close(); // the reader is STILL open: the background must stay hidden
+  assert.equal(reader.isOpen(), true);
+  assert.equal(hdr.inert, true);
+  assert.equal(hdr.getAttribute('aria-hidden'), 'true');
+  assert.equal(hdr.dataset.jfsModalInert, '1');
+  assert.equal(main.inert, true);
+  assert.equal(main.getAttribute('aria-hidden'), 'true');
+
+  reader.close(); // last one out restores everything
+  assert.equal(hdr.inert, false);
+  assert.equal(hdr.hasAttribute('aria-hidden'), false);
+  assert.equal(hdr.dataset.jfsModalInert, undefined);
+  assert.equal(main.inert, false);
+  assert.equal(main.hasAttribute('aria-hidden'), false);
+});
+
+test('repeated inner open/close cycles keep the marker depth balanced', () => {
+  const { $ } = setup(STACKED_HTML);
+  const hdr = $('#hdr');
+  const reader = createModal($('#reader'), { scrollLock: false });
+  const diag = createModal($('#diag'), { scrollLock: false });
+
+  reader.open();
+  for (let i = 0; i < 3; i++) {
+    diag.open();
+    assert.equal(hdr.dataset.jfsModalInert, '2');
+    assert.equal($('#diag').inert, false); // interactive every time it comes up
+    diag.close();
+    assert.equal(hdr.dataset.jfsModalInert, '1'); // never drifts upward
+    assert.equal(hdr.inert, true);
+  }
+  reader.close();
+  assert.equal(hdr.inert, false);
+  assert.equal(hdr.dataset.jfsModalInert, undefined);
+});
+
+test('a stacked dialog never strips an inert/aria-hidden the app set itself', () => {
+  const { $ } = setup(STACKED_HTML);
+  const hdr = $('#hdr');
+  hdr.inert = true; // the app's own, not ours
+  hdr.setAttribute('aria-hidden', 'true');
+  const reader = createModal($('#reader'), { scrollLock: false });
+  const diag = createModal($('#diag'), { scrollLock: false });
+
+  reader.open();
+  diag.open();
+  assert.equal(hdr.dataset.jfsModalInert, undefined); // never marked → never counted
+  assert.equal(hdr.dataset.jfsModalAriaHidden, undefined);
+  diag.close();
+  reader.close();
+  assert.equal(hdr.inert, true); // still the app's
+  assert.equal(hdr.getAttribute('aria-hidden'), 'true');
+});
+
 // ───────────────────────── backdrop / [data-close] ─────────────────────────
 
 function click(el, window) {
