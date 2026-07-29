@@ -431,6 +431,37 @@ test('history:true pushes a sentinel on open and closes on popstate', () => {
   assert.equal(modal.isOpen(), false);
 });
 
+test('close() passed a truthy Event (addEventListener(modal.close)) still consumes the sentinel', async () => {
+  const { document, window } = setup(MODAL_HTML);
+  const modal = createModal(document.querySelector('#dialog'), { history: true });
+  modal.open();
+  assert.deepEqual(window.history.state, { __jfsModal: true });
+
+  // Consumers wire `closeBtn.addEventListener('click', modal.close)`, which
+  // passes the click Event as close()'s first argument. It must not be
+  // mistaken for the internal fromHistory flag — a truthy fromHistory skips
+  // the sentinel reconciliation, leaving a dead history entry so a later
+  // Back press closes nothing.
+  modal.close(new window.MouseEvent('click'));
+  assert.equal(modal.isOpen(), false);
+
+  // jsdom applies our history.back() (and the popstate it fires, which the
+  // module must absorb as its own) asynchronously, a couple of macrotasks
+  // out — poll briefly, bounded so the buggy path (back() never called)
+  // fails fast instead of hanging.
+  for (let i = 0; i < 20 && window.history.state !== null; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(window.history.state, null); // sentinel entry was popped
+
+  // The absorbed popstate must not have desynced the stack: a real Back press
+  // now (fresh popstate) finds no sentinel session and closes nothing.
+  assert.doesNotThrow(() => {
+    window.dispatchEvent(new window.PopStateEvent('popstate', { state: null }));
+  });
+  assert.equal(isAnyModalOpen(), false);
+});
+
 test('history is off by default (no sentinel pushed)', () => {
   const { document, window } = setup(MODAL_HTML);
   const before = window.history.length;

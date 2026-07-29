@@ -530,7 +530,13 @@ export function createModal(el, options = {}) {
 
   session.requestClose = close;
 
-  return { open, close, isOpen: () => session.opened };
+  // The public close is a wrapper so the internal fromHistory flag can never
+  // leak in from consumer call sites: `btn.addEventListener('click', modal.close)`
+  // passes the click Event as the first argument, and a truthy fromHistory
+  // would skip the sentinel reconciliation above — leaving a dead history
+  // entry so a later Back press closes nothing. Only the shared popstate
+  // handler (via session.requestClose) may pass fromHistory = true.
+  return { open, close: () => close(false), isOpen: () => session.opened };
 }
 
 /** Test seam: force the module back to a clean slate (empty stack, globals
