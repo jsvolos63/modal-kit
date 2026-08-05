@@ -1,5 +1,11 @@
 # @jfs/modal-kit
 
+> **RETIRED — absorbed by [`@jfs/news-kit`](https://github.com/jsvolos63/news-kit) at v0.12.0.**
+> `createModal` and the dialog plumbing ship from news-kit unchanged, and
+> every consumer has migrated its pins and imports. This repo is kept
+> read-only as history: do not edit it, pin it, or vendor from it. File
+> issues and changes against news-kit.
+
 Shared, dependency-free **accessible-dialog plumbing** for the JFS family of
 buildless static PWAs: focus trap + focus save/restore, iOS-safe scroll-lock, a
 central Escape stack, marker-guarded `inert`/`aria-hidden` siblings, bfcache
